@@ -36,6 +36,7 @@ Additionally, to provide users with a sense of the interview-based agents, we of
     - [Reflection](#reflection)
   - [Saving and Loading Agents](#saving-and-loading-agents)
 - [Sample Agent](#sample-agent)
+- [Benchmarking on POV Wiki Profiles](#benchmarking-on-pov-wiki-profiles)
 - [Agent Bank Access](#agent-bank-access)
 - [Contributing](#contributing)
 - [License](#license)
@@ -64,7 +65,7 @@ Create a `settings.py` file in the `simulation_engine` folder (where `example-se
 ```python
 from pathlib import Path
 
-OPENAI_API_KEY = "YOUR_API_KEY"
+OPENAI_API_KEY = "YOUR_API_KEY"  # example-settings.py reads the environment variable
 KEY_OWNER = "YOUR_NAME"
 
 DEBUG = False
@@ -98,6 +99,8 @@ Replace `"YOUR_API_KEY"` with your actual OpenAI API key and `"YOUR_NAME"` with 
   - `populations/`: Contains pre-generated agents
     - `gss_agents/`: Demographic agent data based on the GSS
     - `single_agent/`: Example agent data (see [Sample Agent](#sample-agent))
+- `benchmark/`: Benchmarks agents built from POV Wiki profiles
+- `tests/`: Offline tests (`python -m unittest`)
 - `README.md`: This readme file
 - `requirements.txt`: List of Python dependencies
 
@@ -214,6 +217,49 @@ questions = {
 response = agent.categorical_resp(questions)
 print(response["responses"])
 ```
+
+## Benchmarking on POV Wiki Profiles
+
+`benchmark/` builds agents from the profiles of a [POV Wiki](https://povwiki.com) checkout and tests whether they predict what each person really said or did on an occasion the agent has not seen. It reads the checkout in place (`../povwikidemo` by default; change it with `--povwiki-dir` or `POVWIKI_DIR`) and never writes to it.
+
+```bash
+cp simulation_engine/example-settings.py simulation_engine/settings.py  # once
+python -m benchmark list                 # profiles and question sets, no API calls
+python -m benchmark run --limit 10       # a small trial
+python -m benchmark run                  # every question; keeps the trial's answers
+```
+
+Each question is asked of up to four agents. They get the same question, so the gaps between them are what to read:
+
+| Arm | The agent is given | It shows |
+|---|---|---|
+| `blind` | The question with the name masked | What the wording gives away |
+| `name` | Name and introduction | What the model already knows |
+| `profile` | Plus every view dated before the held-out act | **What the profile adds** (`profile - name`) |
+| `full` | Plus today's whole page, which may hold the answer | Whether the agent uses what a page records |
+
+| Question set | Questions | Tasks |
+|---|---|---|
+| `round26` (default) | 102 | `open` |
+| `round25` | 113 | `open`, `choice` |
+| A file from `generate` | Any profile with a recent enough act | `open`, `choice` |
+
+- **`--task open`** (default): the agent answers freely and a judge model (`--judge-model`) compares the answer with the fact, without being told which arm wrote it.
+- **`--task choice`**: the agent picks between the real answer and an opposite one, with no judge. Look at `blind` first: in a 12-question trial on `round25` it was right 11 times, so the options' wording gave most answers away.
+
+To benchmark other profiles, have a model write questions about their recent acts, and read them before trusting a score:
+
+```bash
+python -m benchmark generate --people sam-altman dario-amodei --out benchmark_runs/questions/mine.json
+python -m benchmark run --questions benchmark_runs/questions/mine.json
+```
+
+Things to know:
+
+- **Training cutoff.** The built-in questions are about acts from July to December 2026. A model (`--model`) trained on later data may simply remember them. For `generate`, set `--since` after the model's cutoff.
+- **Retrieval.** As elsewhere in this repository, an agent sees the 120 memories closest to the question. Views get equal importance instead of a model-given score.
+- **Output.** Each run folder in `benchmark_runs/` (not in git) holds `results.jsonl`, `report.json` and `report.md`. Running the same command again resumes and retries failures. Ranges are 95%, from resampling people; they do not cover the randomness of asking a model again.
+- **Answers are simulations, not quotes.** Do not publish them as something a real person said.
 
 ## Agent Bank Access
 

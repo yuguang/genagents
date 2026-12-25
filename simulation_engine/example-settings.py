@@ -1,6 +1,7 @@
+import os
 from pathlib import Path
 
-OPENAI_API_KEY = "API_KEY"
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "API_KEY")
 KEY_OWNER = "NAME"
 
 

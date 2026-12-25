@@ -1,0 +1,22 @@
+Variables: 
+!<INPUT 0>!: name
+!<INPUT 1>!: introduction
+!<INPUT 2>!: held-out views
+
+<commentblockmarker>###</commentblockmarker>
+Person: !<INPUT 0>!
+Role: !<INPUT 1>!
+
+What this person said or did on one occasion:
+!<INPUT 2>!
+
+Task: Write one question that tests whether someone who knows this person's earlier views could predict what they said or did here. Pick the statement that best shows a position, a reason or a choice, not a detail that only this one source could tell.
+
+Rules:
+- "question" names the person, stands on its own, and does not hint at the outcome. If it offers alternatives, state them evenly. No yes/no questions.
+- "truth" is what the person actually said or did, in one sentence, supported by the text above.
+- "opposite" is a different answer that a reasonable person in the same role could really have given. It must not be a caricature.
+- "truth" and "opposite" have the same length, tone and level of detail, so that nobody can tell from the wording which one is real.
+
+Output format -- output your response in json, where you provide the following: 
+{"question": "...", "truth": "...", "opposite": "..."}

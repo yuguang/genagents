@@ -1,4 +1,5 @@
 import openai
+import sys
 import time
 import base64
 from typing import List, Union
@@ -54,7 +55,8 @@ def gpt_request(prompt: str,
                 model: str = "gpt-4o", 
                 max_tokens: int = 1500) -> str:
   """Make a request to OpenAI's GPT model."""
-  if model == "o1-preview": 
+  # Reasoning models (o-series, GPT-5 and later) reject max_tokens/temperature.
+  if not model.startswith(("gpt-3.5", "gpt-4")): 
     try:
       client = openai.OpenAI(api_key=OPENAI_API_KEY)
       response = client.chat.completions.create(
@@ -133,11 +135,11 @@ def chat_safe_generate(prompt_input: Union[str, List[str]],
     prompt = generate_prompt(prompt_input, prompt_lib_file)
     for i in range(repeat):
       response = gpt_request(prompt, model=gpt_version)
-      if response != "GENERATION ERROR":
+      if not response.startswith("GENERATION ERROR"):
         break
-      time.sleep(2**i)
-    else:
-      response = fail_safe
+      print(response, file=sys.stderr)
+      if i < repeat - 1:
+        time.sleep(2**i)
 
   if func_clean_up:
     response = func_clean_up(response, prompt=prompt)
@@ -164,10 +166,13 @@ def get_text_embedding(text: str,
   return response
 
 
-
-
-
-
-
-
-
+def get_text_embeddings(texts: List[str], 
+                        model: str = "text-embedding-3-small", 
+                        batch_size: int = 256) -> List[List[float]]:
+  """Generate embeddings for many texts, in order, in as few calls as possible."""
+  embeddings = []
+  for i in range(0, len(texts), batch_size):
+    batch = [t.replace("\n", " ").strip() for t in texts[i:i + batch_size]]
+    response = openai.embeddings.create(input=batch, model=model)
+    embeddings += [row.embedding for row in response.data]
+  return embeddings
