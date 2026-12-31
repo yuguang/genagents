@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv venv --python 3.11
+      - run: uv pip install -r requirements.txt
+      # settings.py is git-ignored; the tests make no real model calls.
+      - run: cp simulation_engine/example-settings.py simulation_engine/settings.py
+      - run: uv run --no-sync python -m unittest discover -s tests
