@@ -192,6 +192,32 @@ class Scoring(unittest.TestCase):
     gap = report["gaps"]["profile - name"]
     self.assertEqual((gap["mean"], gap["low"], gap["high"]), (100, 100, 100))
 
+  def test_one_person_gets_a_range_over_questions(self):
+    rows = [{"question_id": i, "person": "x", "arm": arm,
+             "verdict": "right" if arm == "full" and i == 0 else "wrong"}
+            for i in range(10) for arm in ("name", "full")]
+    gap = scoring.score(rows)["gaps"]["full - name"]
+    self.assertEqual((gap["mean"], gap["low"], gap["people"]), (10, 0, 1))
+    self.assertGreater(gap["high"], 10)
+    self.assertEqual((gap["wins"], gap["losses"], gap["p"]), (1, 0, 1.0))
+
+  def test_exact_p(self):
+    self.assertAlmostEqual(scoring.exact_p(8, 0), 0.0078125)
+    self.assertAlmostEqual(scoring.exact_p(29, 15), 0.04877, 4)
+    self.assertEqual(scoring.exact_p(0, 0), 1.0)
+
+
+class FromTexts(unittest.TestCase):
+  def test_quote_must_be_in_the_text(self):
+    text = "I think the bridge should be built because the ferry is slow and old."
+    item = {"id": 7, "date": "2026-01-02", "text": text}
+    for quote, kept in ((text, True), ("words that he never wrote in this text at "
+                                       "all, not even once", False), ("", False)):
+      reply = json.dumps({"question": "Q", "truth": "T", "quote": quote})
+      with mock.patch.object(llm, "gpt_request", lambda *a, **k: reply):
+        q = questions.question_from_text(profile(), item, "m")
+      self.assertEqual(q is not None, kept)
+
 
 if __name__ == "__main__":
   unittest.main()

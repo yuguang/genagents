@@ -9,7 +9,8 @@ from pathlib import Path
 
 from benchmark.profiles import DEFAULT_POVWIKI_DIR, load_profiles
 from benchmark.questions import (
-  BUILT_IN, generate_question, load_questions, pick_heldout, save_questions)
+  BUILT_IN, generate_question, load_questions, pick_heldout, question_from_text,
+  save_questions)
 
 RUNS = Path(__file__).resolve().parent.parent / "benchmark_runs"
 
@@ -61,6 +62,29 @@ def cmd_generate(args):
   print(f"{len(questions)} of {len(chosen)} questions written to {args.out}")
 
 
+def cmd_from_texts(args):
+  """One question a text, in a random order, until --limit are usable."""
+  profile = load_profiles(args.povwiki_dir)[args.person]
+  texts = json.loads(Path(args.texts).read_text(encoding="utf-8"))
+  random.Random(args.seed).shuffle(texts)
+
+  def write(item):
+    try:
+      return question_from_text(profile, item, args.model)
+    except Exception as error:
+      print(f"{item['id']}: {error}", file=sys.stderr)
+
+  questions, tried = [], 0
+  with ThreadPoolExecutor(max_workers=args.threads) as pool:
+    while tried < len(texts) and len(questions) < args.limit:
+      batch = texts[tried:tried + args.limit - len(questions)]
+      questions += [q for q in pool.map(write, batch) if q]
+      tried += len(batch)
+  save_questions(questions, args.out)
+  print(f"{len(questions)} questions from {tried} of {len(texts)} texts, "
+        f"written to {args.out}")
+
+
 def cmd_run(args):
   from benchmark.run import run
   from benchmark.scoring import format_report, score
@@ -98,6 +122,47 @@ def cmd_run(args):
     sys.exit(1)
 
 
+def cmd_write(args):
+  from benchmark.meter import OverLimit, metered
+  from benchmark.passages import write_questions
+  out = Path(args.out)
+  if out.exists():
+    sys.exit(f"{out} exists; a question set is written once")
+  known = [f"{q['question']} {q['truth']}" for file in args.known
+           for q in json.loads(Path(file).read_text(encoding="utf-8"))]
+  with metered(args.max_usd) as meter:
+    try:
+      drawn, kept, dropped = write_questions(
+        args.name, json.loads(Path(args.texts).read_text(encoding="utf-8")),
+        args.count, known, args.model, args.threads, args.seed)
+    except (OverLimit, ValueError, RuntimeError) as error:
+      sys.exit(f"{error}")
+    finally:
+      out.with_suffix(".spend.json").write_text(
+        json.dumps({"usd": meter.spent + meter.held}))
+  out.write_text(json.dumps(drawn, ensure_ascii=False, indent=1))
+  print(f"{len(drawn)} of {len(kept)} questions, {len({q['url'] for q in drawn})}"
+        f" texts, dropped {dropped}, ${meter.spent:.4f}")
+
+
+def cmd_compare(args):
+  from benchmark.compare import compare
+  from benchmark.meter import OverLimit
+  pages = dict(p.split("=", 1) for p in args.page)
+  if len(pages) != len(args.page):
+    sys.exit("Each --page needs its own label.")
+  questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
+  try:
+    report = compare(pages, args.person, questions, Path(args.out),
+                     RUNS / "embeddings", limit_usd=args.max_usd,
+                     coverage_only=args.coverage_only,
+                     skip_coverage=args.skip_coverage, name_arm=args.name_arm,
+                     grades=args.grades, threads=args.threads)
+  except (OverLimit, ValueError) as error:
+    sys.exit(f"{error}")
+  print(json.dumps(report, indent=2))
+
+
 def main():
   common = argparse.ArgumentParser(add_help=False)
   common.add_argument("--povwiki-dir", default=DEFAULT_POVWIKI_DIR,
@@ -127,6 +192,18 @@ def main():
   p.add_argument("--out", default=str(RUNS / "questions" / "generated.json"))
   p.set_defaults(func=cmd_generate)
 
+  p = commands.add_parser("from-texts", parents=[common],
+                          help="write many questions on one person from their "
+                               "original texts, without using the profile")
+  p.add_argument("--person", required=True, metavar="SLUG")
+  p.add_argument("--texts", required=True,
+                 help="JSON list of {id, date, text}, one entry an occasion")
+  p.add_argument("--limit", type=int, default=110)
+  p.add_argument("--threads", type=int, default=8)
+  p.add_argument("--model", default="gpt-4o", help="question writer")
+  p.add_argument("--out", required=True)
+  p.set_defaults(func=cmd_from_texts)
+
   p = commands.add_parser("run", parents=[common, draw],
                           help="ask the questions and score the answers")
   p.add_argument("--questions", default="round26",
@@ -141,6 +218,40 @@ def main():
   p.add_argument("--out", help="run folder; an unfinished run there resumes")
   p.add_argument("--dry-run", action="store_true", help="count calls and stop")
   p.set_defaults(func=cmd_run)
+
+  p = commands.add_parser("write", help="write several questions a passage from "
+                          "a person's original texts, without using a page")
+  p.add_argument("--name", required=True, help="the person's name")
+  p.add_argument("--texts", required=True,
+                 help="JSON list of {url, title, date, text}")
+  p.add_argument("--known", nargs="*", default=[],
+                 help="question files whose questions may not come again")
+  p.add_argument("--count", type=int, required=True)
+  p.add_argument("--max-usd", type=float, required=True)
+  p.add_argument("--model", default="gpt-4o")
+  p.add_argument("--threads", type=int, default=8)
+  p.add_argument("--seed", type=int, default=0)
+  p.add_argument("--out", required=True)
+  p.set_defaults(func=cmd_write)
+
+  p = commands.add_parser("compare", help="compare versions of one person's "
+                          "page on the same questions; the first is the baseline")
+  p.add_argument("--person", required=True, metavar="SLUG")
+  p.add_argument("--page", action="append", required=True, metavar="LABEL=FILE")
+  p.add_argument("--questions", required=True,
+                 help="JSON list of {id, question, truth, url}")
+  p.add_argument("--out", required=True, help="run folder; a stopped run resumes")
+  p.add_argument("--max-usd", type=float, required=True,
+                 help="no call is sent that could pass this")
+  p.add_argument("--coverage-only", action="store_true",
+                 help="only ask which answers the pages hold")
+  p.add_argument("--skip-coverage", action="store_true",
+                 help="only answer and grade")
+  p.add_argument("--name-arm", action="store_true",
+                 help="also answer with no page")
+  p.add_argument("--grades", type=int, default=5)
+  p.add_argument("--threads", type=int, default=12)
+  p.set_defaults(func=cmd_compare)
 
   args = parser.parse_args()
   args.func(args)

@@ -6,6 +6,7 @@ povwiki's own sets are read in place and never copied into this repository.
 import datetime
 import json
 import random
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -106,3 +107,22 @@ def generate_question(profile: Profile, since: datetime.date, seed: int,
                  model, ("question", "truth", "opposite"))
   return Question(f"gen-{profile.slug}-{day}", profile.slug, day.isoformat(),
                   row["question"], row["truth"], row["opposite"], texts)
+
+
+def question_from_text(profile: Profile, item: dict, model: str
+                       ) -> Optional[Question]:
+  """Has `model` write one question from an original text, never the profile.
+
+  `item` has id, date and text. None if the text holds no view of the person's
+  own, or if the quote behind the answer is not in it word for word.
+  """
+  from benchmark.llm import ask_json
+  row = ask_json("question_text_v1.txt", [profile.name, item["text"]], model,
+                 ("question", "truth", "quote"))
+  plain = lambda t: re.sub(r"\W+", " ", t).strip().lower()
+  quote = plain(row["quote"])
+  if (not row["question"] or not row["truth"] or len(quote.split()) < 10
+      or quote not in plain(item["text"])):
+    return None
+  return Question(f"text-{profile.slug}-{item['id']}", profile.slug,
+                  item["date"], row["question"], row["truth"])
