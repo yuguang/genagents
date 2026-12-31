@@ -36,6 +36,7 @@ Additionally, to provide users with a sense of the interview-based agents, we of
     - [Reflection](#reflection)
   - [Saving and Loading Agents](#saving-and-loading-agents)
 - [Sample Agent](#sample-agent)
+- [Retrieving Memories from HippoRAG](#retrieving-memories-from-hipporag)
 - [Benchmarking on POV Wiki Profiles](#benchmarking-on-pov-wiki-profiles)
 - [Agent Bank Access](#agent-bank-access)
 - [Contributing](#contributing)
@@ -217,6 +218,27 @@ questions = {
 response = agent.categorical_resp(questions)
 print(response["responses"])
 ```
+
+## Retrieving Memories from HippoRAG
+
+By default an agent speaks from the 120 memories closest to the conversation. It can instead ask a [HippoRAG profile service](https://github.com/yuguang/HippoRAG) (`hipporag-profiles`), which runs in its own environment and is reached over HTTP. This is off unless `HIPPORAG_URL` is set.
+
+```bash
+export HIPPORAG_URL=http://127.0.0.1:8791
+export HIPPORAG_PROFILES_TOKEN=...   # only if the service requires one
+
+# Index an agent's memories. This sends them to the service and its model provider.
+python -m genagents.modules.profile_qa sync path/to/agent_folder --yes
+
+# Then chat with that folder (set agent_folder at the bottom of main.py).
+python main.py
+```
+
+- The folder's name, lower-cased, names the index, so it must be up to 80 of `a-z`, `0-9`, `_` and `-`, starting with a letter or digit.
+- The service is asked for 10 passages, using the interviewer's last two turns. If it fails or takes over 5 seconds, a warning is logged and the memory stream is used.
+- Agents with 120 or fewer memories already see all of them, so they never call the service. That includes the sample agent.
+- Only `utterance` uses it; categorical and numerical answers do not.
+- Run `sync` again after adding memories; until then the service doesn't have them.
 
 ## Benchmarking on POV Wiki Profiles
 
