@@ -283,6 +283,29 @@ Things to know:
 - **Output.** Each run folder in `benchmark_runs/` (not in git) holds `results.jsonl`, `report.json` and `report.md`. Running the same command again resumes and retries failures. Ranges are 95%, from resampling people; they do not cover the randomness of asking a model again.
 - **Answers are simulations, not quotes.** Do not publish them as something a real person said.
 
+### Retrieval arms: does HippoRAG choose the views better?
+
+`compare --retrieval-arms` asks the same questions about one page four times: with today's search at 120 views and at 10, with the 10 views [HippoRAG](https://github.com/yuguang/HippoRAG)'s profile service picks, and with no page. Start the service (`hipporag-profiles --root <folder>`), set `HIPPORAG_URL` (and `HIPPORAG_PROFILES_TOKEN` if the service requires one), and set a spending limit on the OpenAI project the service uses: `--max-usd` covers only this program's calls.
+
+```bash
+ARGS="compare --retrieval-arms --person <slug> --page new=<page.md>"
+
+# 1. Estimate. Sends and writes nothing.
+python -m benchmark $ARGS --questions <questions.json> --dry-run
+
+# 2. Index the page. Sends its views to the service, which sends them to its model provider.
+python -m benchmark $ARGS --index-only --yes
+
+# 3. Run. A stopped run resumes with the same command.
+python -m benchmark $ARGS --questions <questions.json> --out <run folder> --max-usd <limit> --name-average <percent>
+```
+
+- The run never indexes. It refuses to start unless the index is ready and holds as many documents as the page has views.
+- All lookups come first, one at a time, into `evidence.jsonl`, each tried once with a 30-second limit. A failed one stops the run and is listed in `lookup_failures.jsonl`; no other search takes its place. A new index version stops the run too.
+- The views go into the prompt in page order in every arm, so only the choice differs. `evidence.jsonl` keeps HippoRAG's rank order.
+- `--coverage-from <run folder>` reuses which questions the page answers from an earlier run of the same page and questions.
+- `--service-llm` and `--service-embedding` record what the service runs; it does not report this. The indexing cost in the report is priced from the service's token counts. Its model calls at lookup time are not measured.
+
 ## Agent Bank Access
 
 Due to participant privacy concerns, the full agent bank containing over 1,000 generative agents based on real interviews is not publicly available at the moment. However, we plan to make aggregated responses on fixed tasks accessible for general research use in the coming months. Researchers interested in accessing individual responses on open tasks can request restricted access by contacting the authors and following a review process that ensures ethical considerations are met.

@@ -145,20 +145,78 @@ def cmd_write(args):
         f" texts, dropped {dropped}, ${meter.spent:.4f}")
 
 
+# Options that mean something only with --retrieval-arms.
+RETRIEVAL_ONLY = ("index_only", "yes", "dry_run", "name_average",
+                  "coverage_from", "service_llm", "service_embedding")
+
+
+def check_compare(args):
+  given = lambda name: getattr(args, name) not in (None, False)
+  option = lambda name: "--" + name.replace("_", "-")
+  if not args.retrieval_arms:
+    for name in RETRIEVAL_ONLY:
+      if given(name):
+        args.parser.error(f"{option(name)} needs --retrieval-arms")
+    needed = ["questions", "out", "max_usd"]
+  else:
+    if len(args.page) > 1:
+      args.parser.error("--retrieval-arms takes exactly one --page")
+    for name in ("coverage_only", "skip_coverage", "name_arm"):
+      if given(name):
+        args.parser.error(f"{option(name)} can't be used with --retrieval-arms")
+    if args.index_only and args.dry_run:
+      args.parser.error("--index-only and --dry-run exclude each other")
+    if args.yes and not args.index_only:
+      args.parser.error("--yes needs --index-only")
+    needed = ([] if args.index_only else ["questions"] if args.dry_run
+              else ["questions", "out", "max_usd"])
+  missing = [option(n) for n in needed if getattr(args, n) is None]
+  if missing:
+    args.parser.error("the following arguments are required: "
+                      + ", ".join(missing))
+
+
+def cmd_retrieval(args, pages):
+  from benchmark import retrieval
+  if args.index_only:
+    status = retrieval.index(pages, args.person, yes=args.yes)
+    print(json.dumps(status, indent=2))
+    return
+  questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
+  options = {"grades": args.grades, "threads": args.threads,
+             "coverage_from": args.coverage_from and Path(args.coverage_from),
+             "service_llm": args.service_llm or retrieval.SERVICE_LLM,
+             "service_embedding":
+               args.service_embedding or retrieval.SERVICE_EMBEDDING}
+  if args.dry_run:
+    from benchmark.estimate import estimate, format_estimate
+    print(format_estimate(estimate(pages, args.person, questions,
+                                   RUNS / "embeddings", **options)))
+    return
+  report = retrieval.compare_retrieval(
+    pages, args.person, questions, Path(args.out), RUNS / "embeddings",
+    limit_usd=args.max_usd, name_average=args.name_average, **options)
+  print(json.dumps(report, indent=2))
+
+
 def cmd_compare(args):
   from benchmark.compare import compare
   from benchmark.meter import OverLimit
+  from genagents.modules.profile_qa import ProfileQAError
+  check_compare(args)
   pages = dict(p.split("=", 1) for p in args.page)
   if len(pages) != len(args.page):
     sys.exit("Each --page needs its own label.")
-  questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
   try:
+    if args.retrieval_arms:
+      return cmd_retrieval(args, pages)
+    questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
     report = compare(pages, args.person, questions, Path(args.out),
                      RUNS / "embeddings", limit_usd=args.max_usd,
                      coverage_only=args.coverage_only,
                      skip_coverage=args.skip_coverage, name_arm=args.name_arm,
                      grades=args.grades, threads=args.threads)
-  except (OverLimit, ValueError) as error:
+  except (OverLimit, ValueError, ProfileQAError) as error:
     sys.exit(f"{error}")
   print(json.dumps(report, indent=2))
 
@@ -238,10 +296,9 @@ def main():
                           "page on the same questions; the first is the baseline")
   p.add_argument("--person", required=True, metavar="SLUG")
   p.add_argument("--page", action="append", required=True, metavar="LABEL=FILE")
-  p.add_argument("--questions", required=True,
-                 help="JSON list of {id, question, truth, url}")
-  p.add_argument("--out", required=True, help="run folder; a stopped run resumes")
-  p.add_argument("--max-usd", type=float, required=True,
+  p.add_argument("--questions", help="JSON list of {id, question, truth, url}")
+  p.add_argument("--out", help="run folder; a stopped run resumes")
+  p.add_argument("--max-usd", type=float,
                  help="no call is sent that could pass this")
   p.add_argument("--coverage-only", action="store_true",
                  help="only ask which answers the pages hold")
@@ -251,7 +308,24 @@ def main():
                  help="also answer with no page")
   p.add_argument("--grades", type=int, default=5)
   p.add_argument("--threads", type=int, default=12)
-  p.set_defaults(func=cmd_compare)
+  r = p.add_argument_group(
+    "retrieval arms", "one page; today's search at 120 and 10 views, HippoRAG "
+    "at 10 from the service at HIPPORAG_URL, and no page")
+  r.add_argument("--retrieval-arms", action="store_true")
+  r.add_argument("--index-only", action="store_true",
+                 help="send the page's views to the service and stop")
+  r.add_argument("--yes", action="store_true", help="agree to send them")
+  r.add_argument("--dry-run", action="store_true",
+                 help="print calls and estimated cost; send nothing")
+  r.add_argument("--name-average", type=float, metavar="PERCENT",
+                 help="name-only accuracy to report each arm's gain over")
+  r.add_argument("--coverage-from", metavar="RUN_DIR",
+                 help="reuse coverage.jsonl of a run of this page and questions")
+  r.add_argument("--service-llm", help="the model the service runs, as you "
+                 "state it (default: gpt-4o-mini)")
+  r.add_argument("--service-embedding", help="its embedding model, as you "
+                 "state it (default: text-embedding-3-small)")
+  p.set_defaults(func=cmd_compare, parser=p)
 
   args = parser.parse_args()
   args.func(args)
