@@ -28,18 +28,13 @@ def _main_agent_desc(agent, anchor):
   return agent_desc
 
 
-def _utterance_agent_desc(agent, anchor): 
+def _utterance_agent_desc(agent, dialogue, anchor): 
   agent_desc = ""
   agent_desc += f"Self description: {agent.get_self_description()}\n==\n"
   agent_desc += f"Other observations about the subject:\n\n"
 
-  retrieved = agent.memory_stream.retrieve([anchor], 0, n_count=120)
-  if len(retrieved) == 0:
-    return agent_desc
-  
-  nodes = list(retrieved.values())[0]
-  for node in nodes:
-    agent_desc += f"{node.content}\n"
+  for content in agent.retriever.retrieve(agent, dialogue, anchor):
+    agent_desc += f"{content}\n"
   return agent_desc
 
 
@@ -181,7 +176,7 @@ def utterance(agent, curr_dialogue, context):
   str_dialogue += f"[{agent.get_fullname()}]: [Fill in]\n"
 
   anchor = str_dialogue
-  agent_desc = _utterance_agent_desc(agent, anchor)
+  agent_desc = _utterance_agent_desc(agent, curr_dialogue, anchor)
   return run_gpt_generate_utterance(
            agent_desc, str_dialogue, context, "1", LLM_VERS)[0]
 

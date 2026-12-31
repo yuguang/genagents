@@ -2,6 +2,7 @@ import uuid
 
 from genagents.modules.interaction import *
 from genagents.modules.memory_stream import *
+from genagents.modules.profile_qa import StreamRetriever, retriever_for
 
 
 # ############################################################################
@@ -27,11 +28,13 @@ class GenerativeAgent:
       self.id = uuid.uuid4()
       self.scratch = scratch
       self.memory_stream = MemoryStream(nodes, embeddings)
+      self.retriever = retriever_for(agent_folder)
 
     else: 
       self.id = uuid.uuid4()
       self.scratch = {}
       self.memory_stream = MemoryStream([], {})
+      self.retriever = StreamRetriever()
 
 
   def update_scratch(self, update): 
