@@ -244,12 +244,57 @@ python main.py
 
 `benchmark/` builds agents from the profiles of a [POV Wiki](https://povwiki.com) checkout and tests whether they predict what each person really said or did on an occasion the agent has not seen. It reads the checkout in place (`../povwikidemo` by default; change it with `--povwiki-dir` or `POVWIKI_DIR`) and never writes to it.
 
+The agents run on a local Qwen2-7B, so [start its server](#running-the-agent-on-vllm) before `run`.
+
 ```bash
 cp simulation_engine/example-settings.py simulation_engine/settings.py  # once
 python -m benchmark list                 # profiles and question sets, no API calls
 python -m benchmark run --limit 10       # a small trial
 python -m benchmark run                  # every question; keeps the trial's answers
 ```
+
+### How the agent is used
+
+The agent is the model that plays the person. It has no tools and takes no steps of its own: each question is one prompt and one short answer.
+
+1. **Build.** `benchmark/arms.py` makes a `GenerativeAgent` from the person's name, introduction and views. Which of these it gets depends on the arm (below).
+2. **Retrieve.** If it has more than 120 views, the 120 closest to the question are chosen with OpenAI embeddings.
+3. **Answer.** The agent model (`--model`) gets those views and the question, and replies as the person, in at most 90 words, as `{"utterance": "..."}`. With `--task choice` it picks one of two options instead.
+4. **Grade.** The judge (`--judge-model` in `run`) compares the answer with what the person really said or did, without being told which arm wrote it. `run` grades once; `compare` grades five times and takes the majority.
+
+| Work | Model | Where |
+|---|---|---|
+| Playing the person | `mlx-community/Qwen2-7B-Instruct-4bit` | Your vLLM server |
+| Judging, and finding which answers a page holds | `gpt-6.1-terra` | OpenAI |
+| Embedding views and questions | `text-embedding-3-small` | OpenAI |
+
+So a run still needs an OpenAI key and still costs money, most of it for the judge. One model plays every arm of a run, so a gap between arms comes from what the agent was given. `main.py` is separate: it chats with the `LLM_VERS` model from `settings.py`.
+
+### Running the agent on vLLM
+
+On an Apple Silicon Mac with macOS 15 or later:
+
+```bash
+# Once
+brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal
+brew install vllm-project/vllm-metal/vllm-metal
+
+# In its own terminal; downloads 4.3 GB the first time. Ctrl-C stops it.
+vllm serve mlx-community/Qwen2-7B-Instruct-4bit --host 127.0.0.1 --port 6580 \
+  --gpu-memory-utilization 0.4 --max-model-len 16384 --max-num-seqs 8
+
+# In another terminal
+python -m benchmark run --limit 10
+```
+
+- **Routing.** A `--model` with a slash in its name goes to the vLLM server; any other name goes to OpenAI. The OpenAI key is never sent to the vLLM server. Set `VLLM_BASE_URL` if it is not at `http://127.0.0.1:6580/v1`.
+- **Check first.** `run` and `compare` stop before any paid call if the server is not up or serves another model.
+- **Cost.** The agent's calls count as $0 toward `--max-usd`.
+- **Memory.** `--gpu-memory-utilization` is the share of GPU memory the server may take, as if it were alone. Stop other model servers, such as HippoRAG's, or lower it. A server short of memory makes the whole machine swap.
+- **Another model.** Serve it and pass its name: `--model mlx-community/Qwen2.5-14B-Instruct-4bit`. The sampling settings in `vllm_request` (`simulation_engine/gpt_structure.py`) are Qwen2's. Models that think before answering need that turned off on the server, for example with `--default-chat-template-kwargs '{"enable_thinking": false}'`.
+- **NVIDIA GPU.** Use the regular `vllm` package with `Qwen/Qwen2-7B-Instruct`, and pass that as `--model`. This has not been tried here.
+
+### Arms and question sets
 
 Each question is asked of up to four agents. They get the same question, so the gaps between them are what to read:
 
@@ -278,8 +323,8 @@ python -m benchmark run --questions benchmark_runs/questions/mine.json
 
 Things to know:
 
-- **Models.** Agents run on `gpt-4o-mini`, which OpenAI shuts down on 14 January 2027, and the judge is `gpt-6.1-terra` with reasoning off. Scores from runs with other models are not comparable.
-- **Training cutoff.** The built-in questions are about acts from July to December 2026. `gpt-4o-mini`'s training data ends on 1 October 2023. A model (`--model`) trained on later data may simply remember them. For `generate`, set `--since` after the model's cutoff.
+- **Comparing runs.** Only compare scores of runs with the same agent and judge models.
+- **Training cutoff.** The built-in questions are about acts from July to December 2026. Qwen has published no cutoff for Qwen2, but it was released on 7 June 2024, so it cannot know of later acts. A model (`--model`) trained on later data may simply remember them. For `generate`, set `--since` after the model's cutoff.
 - **Retrieval.** As elsewhere in this repository, an agent sees the 120 memories closest to the question. Views get equal importance instead of a model-given score.
 - **Output.** Each run folder in `benchmark_runs/` (not in git) holds `results.jsonl`, `report.json` and `report.md`. Running the same command again resumes and retries failures. Ranges are 95%, from resampling people; they do not cover the randomness of asking a model again.
 - **Answers are simulations, not quotes.** Do not publish them as something a real person said.

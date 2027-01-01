@@ -565,7 +565,7 @@ class RetrievalTest(unittest.TestCase):
         mock.patch.object(c.llm, "get_text_embeddings", no), \
         mock.patch.object(memory_stream, "get_text_embedding", no):
       got = estimate.estimate(self.pages, "ann", QUESTIONS, self.d / "cache",
-                              grades=5)
+                              grades=5, model="gpt-4o-mini")
       text = estimate.format_estimate(got)
     self.assertEqual(sorted(self.d.rglob("*")), before)
     calls = {(row["stage"], row["arm"]): row["calls"] for row in got["rows"]}

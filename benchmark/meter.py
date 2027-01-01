@@ -8,13 +8,20 @@ import json
 import threading
 
 # The models a run uses unless told otherwise.
-AGENT_MODEL, JUDGE_MODEL = "gpt-4o-mini", "gpt-6.1-terra"
+AGENT_MODEL = "mlx-community/Qwen2-7B-Instruct-4bit"    # served by vLLM
+JUDGE_MODEL = "gpt-6.1-terra"
 # US dollars per million tokens (input, output), standard processing.
 # https://developers.openai.com/api/docs/pricing, read 31 December 2026
 PRICES = {"gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.00, 5.00),
           "gpt-4o": (2.50, 10.00), "gpt-4o-mini": (0.15, 0.60),
           "text-embedding-3-small": (0.02, 0.0)}
 OVERHEAD_TOKENS = 200
+
+
+def price(model: str):
+  """(input, output) per million tokens, or None if it is not listed. A name
+  with a slash is a model served by our own vLLM (see gpt_request): free."""
+  return (0.0, 0.0) if "/" in model else PRICES.get(model)
 
 
 class OverLimit(BaseException):
@@ -41,9 +48,9 @@ class Meter:
   def wrap(self, create):
     def metered(resource, *args, **kwargs):
       model = kwargs["model"]
-      if model not in PRICES:
+      if price(model) is None:
         raise OverLimit(f"no price is listed for {model}")
-      rate_in, rate_out = PRICES[model]
+      rate_in, rate_out = price(model)
       sent = kwargs.get("messages") or kwargs.get("input")
       # A tokenizer gives at most one token for each byte.
       bound = len(json.dumps(sent, ensure_ascii=False).encode()) + OVERHEAD_TOKENS
