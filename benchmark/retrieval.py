@@ -17,7 +17,7 @@ from typing import Dict, List, NamedTuple, Optional
 
 from benchmark import compare, llm
 from benchmark.arms import build_agent
-from benchmark.meter import PRICES
+from benchmark.meter import AGENT_MODEL, JUDGE_MODEL, PRICES
 from benchmark.profiles import Profile
 from genagents.modules import interaction
 from genagents.modules.profile_qa import (
@@ -329,8 +329,8 @@ def _check_version(out: Path, version: int) -> None:
 
 def compare_retrieval(
     pages: Dict[str, str], slug: str, questions: List[dict], out: Path,
-    cache: Path, *, limit_usd: float, model: str = "gpt-4o-mini",
-    judge_model: str = "gpt-4o", grades: int = 5, threads: int = 12,
+    cache: Path, *, limit_usd: float, model: str = AGENT_MODEL,
+    judge_model: str = JUDGE_MODEL, grades: int = 5, threads: int = 12,
     service_llm: str = SERVICE_LLM, service_embedding: str = SERVICE_EMBEDDING,
     name_average: Optional[float] = None,
     coverage_from: Optional[Path] = None,

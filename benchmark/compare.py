@@ -17,7 +17,7 @@ from typing import Dict, List, Tuple
 
 from benchmark import llm
 from benchmark.arms import build_agent
-from benchmark.meter import metered
+from benchmark.meter import AGENT_MODEL, JUDGE_MODEL, metered
 from benchmark.profiles import Profile, parse_profile
 from benchmark.run import OPEN_CONTEXT
 from benchmark.scoring import exact_p
@@ -182,8 +182,8 @@ def answer_and_grade(out: Path, by_id: Dict[str, dict], arms: List[str], answer,
 
 def compare(pages: Dict[str, str], slug: str, questions: List[dict], out: Path,
             cache: Path, *, limit_usd: float, coverage_only: bool = False,
-            skip_coverage: bool = False, name_arm: bool = False, model: str = "gpt-4o-mini",
-            judge_model: str = "gpt-4o", grades: int = 5, threads: int = 12
+            skip_coverage: bool = False, name_arm: bool = False, model: str = AGENT_MODEL,
+            judge_model: str = JUDGE_MODEL, grades: int = 5, threads: int = 12
             ) -> dict:
   """The report. `pages` maps a label to a page file; the first is the baseline."""
   from genagents.modules import interaction

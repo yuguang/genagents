@@ -57,11 +57,16 @@ def gpt_request(prompt: str,
   """Make a request to OpenAI's GPT model."""
   # Reasoning models (o-series, GPT-5 and later) reject max_tokens/temperature.
   if not model.startswith(("gpt-3.5", "gpt-4")): 
+    # GPT-6 reasons by default, and reasoning is billed as output. Sent as
+    # extra_body because the pinned openai package predates both parameters.
+    extra = ({"max_completion_tokens": max_tokens, "reasoning_effort": "none"}
+             if model.startswith("gpt-6") else None)
     try:
       client = openai.OpenAI(api_key=OPENAI_API_KEY)
       response = client.chat.completions.create(
         model=model,
-        messages=[{"role": "user", "content": prompt}]
+        messages=[{"role": "user", "content": prompt}],
+        extra_body=extra
       )
       return response.choices[0].message.content
     except Exception as e:

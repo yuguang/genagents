@@ -278,7 +278,8 @@ python -m benchmark run --questions benchmark_runs/questions/mine.json
 
 Things to know:
 
-- **Training cutoff.** The built-in questions are about acts from July to December 2026. A model (`--model`) trained on later data may simply remember them. For `generate`, set `--since` after the model's cutoff.
+- **Models.** Agents run on `gpt-4o-mini`, which OpenAI shuts down on 14 January 2027, and the judge is `gpt-6.1-terra` with reasoning off. Scores from runs with other models are not comparable.
+- **Training cutoff.** The built-in questions are about acts from July to December 2026. `gpt-4o-mini`'s training data ends on 1 October 2023. A model (`--model`) trained on later data may simply remember them. For `generate`, set `--since` after the model's cutoff.
 - **Retrieval.** As elsewhere in this repository, an agent sees the 120 memories closest to the question. Views get equal importance instead of a model-given score.
 - **Output.** Each run folder in `benchmark_runs/` (not in git) holds `results.jsonl`, `report.json` and `report.md`. Running the same command again resumes and retries failures. Ranges are 95%, from resampling people; they do not cover the randomness of asking a model again.
 - **Answers are simulations, not quotes.** Do not publish them as something a real person said.

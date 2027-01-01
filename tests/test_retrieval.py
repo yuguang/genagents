@@ -165,7 +165,8 @@ class ExistingCompareTest(unittest.TestCase):
   def _old_run(self, models):
     with models.patched():
       return c.compare(self.pages, "ann", QUESTIONS, self.d / "out", self.d,
-                       limit_usd=1, name_arm=True, grades=3, threads=1)
+                       limit_usd=1, name_arm=True, grades=3, threads=1,
+                       model="gpt-4o-mini", judge_model="gpt-4o")
 
   def _digest(self, models):
     """One hash over every prompt and every line of the logs."""

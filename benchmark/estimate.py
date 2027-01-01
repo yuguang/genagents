@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from benchmark import compare, retrieval
-from benchmark.meter import OVERHEAD_TOKENS, PRICES
+from benchmark.meter import (
+  AGENT_MODEL, JUDGE_MODEL, OVERHEAD_TOKENS, PRICES)
 from benchmark.run import OPEN_CONTEXT
 from simulation_engine.settings import LLM_PROMPT_DIR
 
@@ -119,8 +120,8 @@ def _headroom(questions, judge_model: str, threads: int) -> float:
 
 
 def estimate(pages: Dict[str, str], slug: str, questions: List[dict],
-             cache: Path, *, model: str = "gpt-4o-mini",
-             judge_model: str = "gpt-4o", grades: int = 5, threads: int = 12,
+             cache: Path, *, model: str = AGENT_MODEL,
+             judge_model: str = JUDGE_MODEL, grades: int = 5, threads: int = 12,
              service_llm: str = retrieval.SERVICE_LLM,
              service_embedding: str = retrieval.SERVICE_EMBEDDING,
              coverage_from: Optional[Path] = None) -> dict:

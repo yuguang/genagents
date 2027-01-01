@@ -7,9 +7,12 @@ import contextlib
 import json
 import threading
 
+# The models a run uses unless told otherwise.
+AGENT_MODEL, JUDGE_MODEL = "gpt-4o-mini", "gpt-6.1-terra"
 # US dollars per million tokens (input, output), standard processing.
-# https://developers.openai.com/api/docs/pricing, read 29 December 2026
-PRICES = {"gpt-4o": (2.50, 10.00), "gpt-4o-mini": (0.15, 0.60),
+# https://developers.openai.com/api/docs/pricing, read 31 December 2026
+PRICES = {"gpt-6-luna": (0.10, 0.50), "gpt-6.1-terra": (1.00, 5.00),
+          "gpt-4o": (2.50, 10.00), "gpt-4o-mini": (0.15, 0.60),
           "text-embedding-3-small": (0.02, 0.0)}
 OVERHEAD_TOKENS = 200
 
@@ -44,9 +47,11 @@ class Meter:
       sent = kwargs.get("messages") or kwargs.get("input")
       # A tokenizer gives at most one token for each byte.
       bound = len(json.dumps(sent, ensure_ascii=False).encode()) + OVERHEAD_TOKENS
-      if rate_out and "max_tokens" not in kwargs:
+      limit = (kwargs.get("extra_body") or {}).get(
+        "max_completion_tokens", kwargs.get("max_tokens"))
+      if rate_out and limit is None:
         raise OverLimit(f"a call to {model} has no output limit")
-      most = (bound * rate_in + kwargs.get("max_tokens", 0) * rate_out) / 1e6
+      most = (bound * rate_in + (limit or 0) * rate_out) / 1e6
       self._hold(most)
       cost = most
       try:
