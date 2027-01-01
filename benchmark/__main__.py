@@ -154,7 +154,17 @@ RETRIEVAL_ONLY = ("index_only", "yes", "dry_run", "name_average",
 def check_compare(args):
   given = lambda name: getattr(args, name) not in (None, False)
   option = lambda name: "--" + name.replace("_", "-")
-  if not args.retrieval_arms:
+  if args.documents:
+    for name in ("retrieval_arms", "coverage_only", "skip_coverage", "name_arm",
+                 "dry_run", "coverage_from"):
+      if given(name):
+        args.parser.error(f"{option(name)} can't be used with --documents")
+    if len(args.page) > 1:
+      args.parser.error("--documents takes exactly one --page")
+    needed = [] if args.index_only else ["questions", "out", "max_usd"]
+  elif args.max_chars is not None:
+    args.parser.error("--max-chars needs --documents")
+  elif not args.retrieval_arms:
     for name in RETRIEVAL_ONLY:
       if given(name):
         args.parser.error(f"{option(name)} needs --retrieval-arms")
@@ -185,6 +195,7 @@ def cmd_retrieval(args, pages):
     return
   questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
   options = {"grades": args.grades, "threads": args.threads,
+             "judge_model": args.judge_model,
              "coverage_from": args.coverage_from and Path(args.coverage_from),
              "service_llm": args.service_llm or retrieval.SERVICE_LLM,
              "service_embedding":
@@ -200,6 +211,23 @@ def cmd_retrieval(args, pages):
   print(json.dumps(report, indent=2))
 
 
+def cmd_documents(args, pages):
+  from benchmark import documents, retrieval
+  if args.index_only:
+    status = documents.index(pages, args.person, args.documents, yes=args.yes)
+    print(json.dumps(status, indent=2))
+    return
+  report = documents.compare_documents(
+    pages, args.person, args.documents,
+    json.loads(Path(args.questions).read_text(encoding="utf-8")),
+    Path(args.out), limit_usd=args.max_usd, judge_model=args.judge_model,
+    max_chars=args.max_chars or documents.MAX_CHARS, grades=args.grades,
+    threads=args.threads, name_average=args.name_average,
+    service_llm=args.service_llm or retrieval.SERVICE_LLM,
+    service_embedding=args.service_embedding or retrieval.SERVICE_EMBEDDING)
+  print(json.dumps(report, indent=2))
+
+
 def cmd_compare(args):
   from benchmark.compare import compare
   from benchmark.meter import OverLimit
@@ -209,6 +237,8 @@ def cmd_compare(args):
   if len(pages) != len(args.page):
     sys.exit("Each --page needs its own label.")
   try:
+    if args.documents:
+      return cmd_documents(args, pages)
     if args.retrieval_arms:
       return cmd_retrieval(args, pages)
     questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
@@ -216,7 +246,7 @@ def cmd_compare(args):
                      RUNS / "embeddings", limit_usd=args.max_usd,
                      coverage_only=args.coverage_only,
                      skip_coverage=args.skip_coverage, name_arm=args.name_arm,
-                     grades=args.grades, threads=args.threads)
+                     judge_model=args.judge_model, grades=args.grades, threads=args.threads)
   except (OverLimit, ValueError, ProfileQAError) as error:
     sys.exit(f"{error}")
   print(json.dumps(report, indent=2))
@@ -307,6 +337,8 @@ def main():
                  help="only answer and grade")
   p.add_argument("--name-arm", action="store_true",
                  help="also answer with no page")
+  p.add_argument("--judge-model", default=JUDGE_MODEL,
+                 help="grades the answers (default: %(default)s)")
   p.add_argument("--grades", type=int, default=5)
   p.add_argument("--threads", type=int, default=12)
   r = p.add_argument_group(
@@ -326,6 +358,14 @@ def main():
                  "state it (default: gpt-4o-mini)")
   r.add_argument("--service-embedding", help="its embedding model, as you "
                  "state it (default: text-embedding-3-small)")
+  d = p.add_argument_group(
+    "documents", "one page and one arm: HippoRAG over a saved file of "
+    "documents. Also takes --index-only, --yes, --name-average, --service-llm "
+    "and --service-embedding")
+  d.add_argument("--documents", metavar="FILE",
+                 help="JSON list of {id, text, metadata: {type}}")
+  d.add_argument("--max-chars", type=int,
+                 help="text an answer may see, best first (default: 20000)")
   p.set_defaults(func=cmd_compare, parser=p)
 
   args = parser.parse_args()

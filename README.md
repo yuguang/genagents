@@ -307,6 +307,21 @@ python -m benchmark $ARGS --questions <questions.json> --out <run folder> --max-
 - `--coverage-from <run folder>` reuses which questions the page answers from an earlier run of the same page and questions.
 - `--service-llm` and `--service-embedding` record what the service runs; it does not report this. The indexing cost in the report is priced from the service's token counts. Its model calls at lookup time are not measured.
 
+### Documents: does more than the page help?
+
+`compare --documents <file>` tests HippoRAG over any documents, such as a page's views with the full text of its sources and the person's posts. The file is a JSON list of `{"id", "text", "metadata": {"type"}}`. There is one arm, `all-hipporag`: each answer sees the best-ranked documents that fit in `--max-chars` (20,000), best first.
+
+```bash
+ARGS="compare --person <slug> --page new=<page.md> --documents <documents.json>"
+python -m benchmark $ARGS --index-only --yes
+python -m benchmark $ARGS --questions <questions.json> --out <run folder> --max-usd <limit> --judge-model <model>
+```
+
+- Indexing goes in stages of 500 documents. Run it again after a failure and it continues from the last finished stage.
+- A lookup that times out (30 seconds) is tried up to 3 times and its whole time is counted. Any other failure stops the run.
+- The report gives the score with its 95% range, how much of the text came from each `type`, and the lookup times.
+- If the questions were written from a text that is among the documents, the answers are in the index. Such a score can't be compared fairly with a page's.
+
 ## Agent Bank Access
 
 Due to participant privacy concerns, the full agent bank containing over 1,000 generative agents based on real interviews is not publicly available at the moment. However, we plan to make aggregated responses on fixed tasks accessible for general research use in the coming months. Researchers interested in accessing individual responses on open tasks can request restricted access by contacting the authors and following a review process that ensures ethical considerations are met.
