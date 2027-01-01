@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 
 from benchmark import compare, retrieval
 from benchmark.meter import (
-  AGENT_MODEL, JUDGE_MODEL, OVERHEAD_TOKENS, PRICES)
+  AGENT_MODEL, JUDGE_MODEL, OVERHEAD_TOKENS, PRICES, price)
 from benchmark.run import OPEN_CONTEXT
 from simulation_engine.settings import LLM_PROMPT_DIR
 
@@ -36,16 +36,18 @@ ROUGH = [
 ]
 
 
-def _usd(model: str, chars_in: float, tokens_out: float = 0) -> Optional[float]:
-  if model not in PRICES:
+def _usd(rates, chars_in: float, tokens_out: float = 0) -> Optional[float]:
+  if rates is None:
     return None
-  rate_in, rate_out = PRICES[model]
+  rate_in, rate_out = rates
   return (chars_in / CHARS_PER_TOKEN * rate_in + tokens_out * rate_out) / 1e6
 
 
 def _row(stage, arm, calls, model, chars_in=0, tokens_out=0, where="here"):
   """`chars_in` and `tokens_out` are totals over all the row's calls."""
-  usd = _usd(model, chars_in, tokens_out) if model else 0.0
+  # A slash means free only here; the service may buy such a model.
+  rates = price(model) if model and where == "here" else PRICES.get(model)
+  usd = _usd(rates, chars_in, tokens_out) if model else 0.0
   return {"stage": stage, "arm": arm, "calls": calls, "model": model,
           "usd": usd, "where": where}
 
@@ -113,7 +115,7 @@ def _headroom(questions, judge_model: str, threads: int) -> float:
   """What the meter can hold at once: every thread on its largest grade."""
   chars = (_template("benchmark/judge_v1.txt") + 2 * ANSWER_CHARS
            + max(len(q["question"]) + len(q["truth"]) for q in questions))
-  rate_in, rate_out = PRICES[judge_model]
+  rate_in, rate_out = price(judge_model)
   most = ((chars + OVERHEAD_TOKENS) * rate_in
           + MAX_REPLY_TOKENS * rate_out) / 1e6
   return threads * most

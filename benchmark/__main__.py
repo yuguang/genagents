@@ -4,6 +4,8 @@ import datetime
 import json
 import random
 import sys
+import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -14,6 +16,27 @@ from benchmark.questions import (
   save_questions)
 
 RUNS = Path(__file__).resolve().parent.parent / "benchmark_runs"
+
+
+def run_folder(questions: str, task: str, model: str) -> Path:
+  return RUNS / f"{Path(questions).stem}-{task}-{model.replace('/', '-')}"
+
+
+def check_agent(model: str) -> None:
+  """Stops before any paid call if vLLM is not serving the agents' model."""
+  if "/" not in model:
+    return
+  from simulation_engine.gpt_structure import vllm_url
+  url = vllm_url()
+  port = urllib.parse.urlsplit(url).port or 80
+  try:
+    with urllib.request.urlopen(f"{url.rstrip('/')}/models", timeout=10) as reply:
+      served = [m["id"] for m in json.load(reply)["data"]]
+  except (OSError, ValueError, KeyError) as error:
+    sys.exit(f"No vLLM server at {url} ({error}). Start one with `vllm serve "
+             f"{model} --port {port}` (see README) or set VLLM_BASE_URL.")
+  if model not in served:
+    sys.exit(f"The server at {url} serves {', '.join(served)}, not {model}.")
 
 
 def choose(items, person_of, args):
@@ -107,8 +130,8 @@ def cmd_run(args):
   config = {"task": args.task, "questions": args.questions, "arms": args.arms,
             "model": args.model, "seed": args.seed,
             "judge_model": args.judge_model if args.task == "open" else None}
-  name = Path(args.questions).stem
-  out = Path(args.out or RUNS / f"{name}-{args.task}-{args.model}")
+  out = Path(args.out or run_folder(args.questions, args.task, args.model))
+  check_agent(args.model)
   try:
     rows = run(config, questions, profiles, out, RUNS / "embeddings",
                args.threads)
@@ -184,7 +207,7 @@ def cmd_retrieval(args, pages):
     print(json.dumps(status, indent=2))
     return
   questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
-  options = {"grades": args.grades, "threads": args.threads,
+  options = {"model": args.model, "grades": args.grades, "threads": args.threads,
              "coverage_from": args.coverage_from and Path(args.coverage_from),
              "service_llm": args.service_llm or retrieval.SERVICE_LLM,
              "service_embedding":
@@ -194,6 +217,7 @@ def cmd_retrieval(args, pages):
     print(format_estimate(estimate(pages, args.person, questions,
                                    RUNS / "embeddings", **options)))
     return
+  check_agent(args.model)
   report = retrieval.compare_retrieval(
     pages, args.person, questions, Path(args.out), RUNS / "embeddings",
     limit_usd=args.max_usd, name_average=args.name_average, **options)
@@ -212,10 +236,12 @@ def cmd_compare(args):
     if args.retrieval_arms:
       return cmd_retrieval(args, pages)
     questions = json.loads(Path(args.questions).read_text(encoding="utf-8"))
+    if not args.coverage_only:
+      check_agent(args.model)
     report = compare(pages, args.person, questions, Path(args.out),
                      RUNS / "embeddings", limit_usd=args.max_usd,
                      coverage_only=args.coverage_only,
-                     skip_coverage=args.skip_coverage, name_arm=args.name_arm,
+                     skip_coverage=args.skip_coverage, name_arm=args.name_arm, model=args.model,
                      grades=args.grades, threads=args.threads)
   except (OverLimit, ValueError, ProfileQAError) as error:
     sys.exit(f"{error}")
@@ -307,6 +333,7 @@ def main():
                  help="only answer and grade")
   p.add_argument("--name-arm", action="store_true",
                  help="also answer with no page")
+  p.add_argument("--model", default=AGENT_MODEL, help="model behind the agents")
   p.add_argument("--grades", type=int, default=5)
   p.add_argument("--threads", type=int, default=12)
   r = p.add_argument_group(

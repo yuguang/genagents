@@ -1,4 +1,5 @@
 import openai
+import os
 import sys
 import time
 import base64
@@ -51,10 +52,37 @@ def generate_prompt(prompt_input: Union[str, List[str]],
 # ####################### [SECTION 2: SAFE GENERATE] #########################
 # ============================================================================
 
+def vllm_url() -> str:
+  """Where models whose name has a slash, such as Qwen/Qwen2-7B, are served."""
+  return os.environ.get("VLLM_BASE_URL") or "http://127.0.0.1:6580/v1"
+
+
+def vllm_request(prompt: str, model: str, max_tokens: int) -> str:
+  """Make a request to a model we serve ourselves with vLLM."""
+  try:
+    # Not our OpenAI key: this server is not OpenAI.
+    client = openai.OpenAI(api_key="none", base_url=vllm_url())
+    response = client.chat.completions.create(
+      model=model,
+      messages=[{"role": "user", "content": prompt}],
+      max_tokens=max_tokens,
+      # What Qwen2's generation_config.json asks for. The MLX copy of the
+      # model lacks that file, so the server would not apply it by itself.
+      temperature=0.7,
+      top_p=0.8,
+      extra_body={"top_k": 20, "repetition_penalty": 1.05}
+    )
+    return response.choices[0].message.content
+  except Exception as e:
+    return f"GENERATION ERROR: {str(e)}"
+
+
 def gpt_request(prompt: str, 
                 model: str = "gpt-4o", 
                 max_tokens: int = 1500) -> str:
-  """Make a request to OpenAI's GPT model."""
+  """Make a request to OpenAI's GPT model, or to vLLM if the name has a slash."""
+  if "/" in model:
+    return vllm_request(prompt, model, max_tokens)
   # Reasoning models (o-series, GPT-5 and later) reject max_tokens/temperature.
   if not model.startswith(("gpt-3.5", "gpt-4")): 
     # GPT-6 reasons by default, and reasoning is billed as output. Sent as
