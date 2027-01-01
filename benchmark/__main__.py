@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from benchmark.meter import AGENT_MODEL, JUDGE_MODEL
 from benchmark.profiles import DEFAULT_POVWIKI_DIR, load_profiles
 from benchmark.questions import (
   BUILT_IN, generate_question, load_questions, pick_heldout, question_from_text,
@@ -271,8 +272,8 @@ def main():
                       "pick between two options (check the blind arm first)")
   p.add_argument("--arms", nargs="+", choices=("blind", "name", "profile", "full"),
                  default=["blind", "name", "profile", "full"])
-  p.add_argument("--model", default="gpt-4o-mini", help="model behind the agents")
-  p.add_argument("--judge-model", default="gpt-4o", help="grades the open task")
+  p.add_argument("--model", default=AGENT_MODEL, help="model behind the agents")
+  p.add_argument("--judge-model", default=JUDGE_MODEL, help="grades the open task")
   p.add_argument("--out", help="run folder; an unfinished run there resumes")
   p.add_argument("--dry-run", action="store_true", help="count calls and stop")
   p.set_defaults(func=cmd_run)
